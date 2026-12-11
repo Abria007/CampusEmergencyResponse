@@ -20,8 +20,15 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeAll;
+import com.campus.emergency.database.DatabaseInitializer;
 
 class IncidentServiceTest {
+
+    @BeforeAll
+    static void initializeDatabase() throws Exception {
+        DatabaseInitializer.createTables();
+    }
 
     private final IncidentService incidentService =
             new IncidentService();
@@ -142,7 +149,7 @@ class IncidentServiceTest {
 
             statement.setInt(1, responderUser.getId());
             statement.setString(2, "Test Responder " + uniqueId);
-            statement.setString(3, "SECURITY");
+            statement.setString(3, "FIRE_SAFETY");
             statement.setInt(4, locationId);
             statement.executeUpdate();
         }
@@ -572,6 +579,340 @@ class IncidentServiceTest {
     }
 
 
+    @Test
+    void resolvingIncidentMakesResponderAvailableAgain() throws Exception {
+
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+
+        AuthService authService = new AuthService();
+        UserDAO userDAO = new UserDAO();
+        IncidentDAO incidentDAO = new IncidentDAO();
+        ResponderDAO responderDAO = new ResponderDAO();
+
+        // 1. Create reporter and responder users.
+        String reporterUsername = "resolve_reporter_" + suffix;
+        String responderUsername = "resolve_responder_" + suffix;
+
+        assertTrue(authService.register(
+                reporterUsername, "Password123!", "REPORTER"));
+
+        User reporter = userDAO.findByUsername(reporterUsername);
+
+        User responderUser = createResponderUser(
+                userDAO, responderUsername, "Password123!");
+
+        assertNotNull(reporter);
+        assertNotNull(responderUser);
+
+        // 2. Create a location.
+        int locationId;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO locations (building, floor, room) VALUES (?, ?, ?)")) {
+
+            statement.setString(1, "Resolution Test " + suffix);
+            statement.setString(2, "1");
+            statement.setString(3, "101");
+            statement.executeUpdate();
+        }
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id FROM locations WHERE building = ?")) {
+
+            statement.setString(1, "Resolution Test " + suffix);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                assertTrue(resultSet.next());
+                locationId = resultSet.getInt("id");
+            }
+        }
+
+        // 3. Create an available responder.
+        int responderId;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO responders " +
+                             "(user_id, name, responder_type, location_id, is_available) " +
+                             "VALUES (?, ?, ?, ?, 1)")) {
+
+            statement.setInt(1, responderUser.getId());
+            statement.setString(2, "Resolution Responder " + suffix);
+            statement.setString(3, "SECURITY");
+            statement.setInt(4, locationId);
+            statement.executeUpdate();
+        }
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id FROM responders WHERE user_id = ?")) {
+
+            statement.setInt(1, responderUser.getId());
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                assertTrue(resultSet.next());
+                responderId = resultSet.getInt("id");
+            }
+        }
+
+        // 4. Report an incident.
+        String description = "Resolution test incident " + suffix;
+
+        assertTrue(incidentService.reportIncident(
+                reporter.getId(), "SECURITY", description, locationId));
+
+        Incident incident = null;
+
+        for (Incident item : incidentDAO.findAll()) {
+            if (item.getReportedBy() == reporter.getId()
+                    && description.equals(item.getDescription())) {
+                incident = item;
+                break;
+            }
+        }
+
+        assertNotNull(incident);
+
+        // 5. Assign the responder.
+        assertTrue(incidentService.assignResponder(
+                incident.getId(), responderId));
+
+        Responder assignedResponder = responderDAO.findById(responderId);
+
+        assertNotNull(assignedResponder);
+        assertFalse(assignedResponder.isAvailable());
+
+        // 6. Start and resolve the incident.
+        assertTrue(incidentService.startIncident(incident.getId()));
+
+        assertTrue(incidentService.resolveIncident(
+                incident.getId(), "Emergency successfully handled"));
+
+        // 7. Verify incident resolution.
+        Incident resolvedIncident = incidentDAO.findById(incident.getId());
+
+        assertNotNull(resolvedIncident);
+        assertEquals("RESOLVED", resolvedIncident.getStatus());
+
+        // 8. Verify responder availability is restored.
+        Responder availableResponder = responderDAO.findById(responderId);
+
+        assertNotNull(availableResponder);
+        assertTrue(availableResponder.isAvailable());
+    }
+
+
+    @Test
+    void testCannotAssignResponderWithWrongSpecialization() throws Exception {
+
+        String uniqueId = UUID.randomUUID().toString().substring(0, 8);
+
+        AuthService authService = new AuthService();
+        UserDAO userDAO = new UserDAO();
+
+        String reporterUsername = "reporter_" + uniqueId;
+        String responderUsername = "responder_" + uniqueId;
+
+        assertTrue(authService.register(
+                reporterUsername, "Reporter@123", "REPORTER"
+        ));
+
+        User reporter = userDAO.findByUsername(reporterUsername);
+
+        User responderUser = createResponderUser(
+                userDAO, responderUsername, "Responder@123"
+        );
+
+        assertNotNull(reporter);
+        assertNotNull(responderUser);
+
+        int locationId;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO locations (building, floor, room) VALUES (?, ?, ?)")) {
+
+            statement.setString(1, "Mismatch Test " + uniqueId);
+            statement.setString(2, "1");
+            statement.setString(3, "101");
+            statement.executeUpdate();
+        }
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id FROM locations WHERE building = ?")) {
+
+            statement.setString(1, "Mismatch Test " + uniqueId);
+
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                locationId = result.getInt("id");
+            }
+        }
+
+        int responderId;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO responders " +
+                             "(user_id, name, responder_type, location_id, is_available) " +
+                             "VALUES (?, ?, ?, ?, 1)")) {
+
+            statement.setInt(1, responderUser.getId());
+            statement.setString(2, "Security Responder " + uniqueId);
+            statement.setString(3, "SECURITY");
+            statement.setInt(4, locationId);
+            statement.executeUpdate();
+        }
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id FROM responders WHERE user_id = ?")) {
+
+            statement.setInt(1, responderUser.getId());
+
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                responderId = result.getInt("id");
+            }
+        }
+
+        String description = "Fire near laboratory " + uniqueId;
+
+        assertTrue(incidentService.reportIncident(
+                reporter.getId(),
+                "FIRE",
+                description,
+                locationId
+        ));
+
+        IncidentDAO incidentDAO = new IncidentDAO();
+        Incident incident = null;
+
+        for (Incident item : incidentDAO.findAll()) {
+            if (item.getReportedBy() == reporter.getId()
+                    && description.equals(item.getDescription())) {
+                incident = item;
+                break;
+            }
+        }
+
+        assertNotNull(incident);
+
+        // SECURITY responder must not be assigned to a FIRE incident.
+        final int incidentId = incident.getId();
+
+        assertThrows(IllegalArgumentException.class, () ->
+                incidentService.assignResponder(
+                        incidentId, responderId
+                )
+        );
+
+        // Incident must remain unassigned.
+        Incident unchangedIncident = incidentDAO.findById(incident.getId());
+
+        assertEquals("REPORTED", unchangedIncident.getStatus());
+        assertNull(unchangedIncident.getAssignedResponderId());
+
+        // Responder must remain available.
+        ResponderDAO responderDAO = new ResponderDAO();
+        Responder unchangedResponder = responderDAO.findById(responderId);
+
+        assertNotNull(unchangedResponder);
+        assertTrue(unchangedResponder.isAvailable());
+    }
+
+    @Test
+    void cannotResolveInProgressIncidentWithoutAssignedResponder()
+            throws Exception {
+
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+
+        AuthService authService = new AuthService();
+        UserDAO userDAO = new UserDAO();
+        IncidentDAO incidentDAO = new IncidentDAO();
+
+        // 1. Create a reporter.
+        String username = "invalid_resolve_" + suffix;
+
+        assertTrue(authService.register(username, "Password123!"));
+
+        User reporter = userDAO.findByUsername(username);
+        assertNotNull(reporter);
+
+        // 2. Create a location.
+        int locationId;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO locations (building, floor, room) "
+                             + "VALUES (?, ?, ?)")) {
+
+            statement.setString(1, "Invalid Resolution " + suffix);
+            statement.setString(2, "1");
+            statement.setString(3, "101");
+            statement.executeUpdate();
+        }
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id FROM locations WHERE building = ?")) {
+
+            statement.setString(1, "Invalid Resolution " + suffix);
+
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                locationId = result.getInt("id");
+            }
+        }
+
+        // 3. Insert an invalid incident:
+        // IN_PROGRESS but without an assigned responder.
+        int incidentId;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     """
+                     INSERT INTO incidents
+                     (reported_by, category, description, location_id,
+                      priority, status, assigned_responder_id)
+                     VALUES (?, 'SECURITY', ?, ?, 'HIGH',
+                             'IN_PROGRESS', NULL)
+                     """)) {
+
+            statement.setInt(1, reporter.getId());
+            statement.setString(2, "Invalid incident " + suffix);
+            statement.setInt(3, locationId);
+
+            assertEquals(1, statement.executeUpdate());
+        }
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id FROM incidents WHERE description = ?")) {
+
+            statement.setString(1, "Invalid incident " + suffix);
+
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                incidentId = result.getInt("id");
+            }
+        }
+
+        // 4. Resolution must fail.
+        assertThrows(SQLException.class, () ->
+                incidentDAO.resolveIncident(
+                        incidentId, "Attempted resolution"));
+
+        // 5. Verify the incident was not modified.
+        Incident unchanged = incidentDAO.findById(incidentId);
+
+        assertNotNull(unchanged);
+        assertEquals("IN_PROGRESS", unchanged.getStatus());
+        assertNull(unchanged.getAssignedResponderId());
+    }
 
     private User createResponderUser(
             UserDAO userDAO, String username, String password)

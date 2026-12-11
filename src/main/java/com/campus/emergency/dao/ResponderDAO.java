@@ -49,22 +49,6 @@ public class ResponderDAO {
         return responders;
     }
 
-    public boolean updateAvailability(int responderId, boolean available)
-            throws SQLException {
-
-        String sql = "UPDATE responders SET is_available = ? WHERE id = ?";
-
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-
-            statement.setInt(1, available ? 1 : 0);
-            statement.setInt(2, responderId);
-
-            return statement.executeUpdate() == 1;
-        }
-    }
-
-
     private Responder mapResponder(ResultSet resultSet)
             throws SQLException {
         return ResponderFactory.createResponder(

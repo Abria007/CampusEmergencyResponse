@@ -50,7 +50,31 @@ public class Responder {
     }
 
     public boolean canHandleCategory(String category) {
-        return false;
+
+        if (category == null || responderType == null) {
+            return false;
+        }
+
+        String normalizedCategory = category.trim().toUpperCase();
+        String normalizedType = responderType.trim().toUpperCase();
+
+        switch (normalizedCategory) {
+            case "FIRE":
+                return normalizedType.equals("FIRE_SAFETY");
+
+            case "MEDICAL":
+                return normalizedType.equals("MEDICAL");
+
+            case "ELECTRICAL":
+            case "WATER":
+                return normalizedType.equals("MAINTENANCE");
+
+            case "SECURITY":
+                return normalizedType.equals("SECURITY");
+
+            default:
+                return false;
+        }
     }
 
 }

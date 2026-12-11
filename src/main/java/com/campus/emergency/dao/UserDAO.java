@@ -66,4 +66,28 @@ public class UserDAO {
 
         return null;
     }
+    public User findById(int id) throws SQLException {
+        String sql = "SELECT id, username, password_hash, role, is_active "
+                + "FROM users WHERE id = ?";
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+
+            statement.setInt(1, id);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return new User(
+                            resultSet.getInt("id"),
+                            resultSet.getString("username"),
+                            resultSet.getString("password_hash"),
+                            resultSet.getString("role"),
+                            resultSet.getInt("is_active") == 1
+                    );
+                }
+            }
+        }
+
+        return null;
+    }
 }

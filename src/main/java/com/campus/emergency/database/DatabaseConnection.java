@@ -22,14 +22,29 @@ public class DatabaseConnection {
     }
 
 
+
     public static void main(String[] args) {
-        try (Connection connection = getConnection()) {
-            System.out.println("Database connected successfully!");
-            System.out.println("Connection is open: " + !connection.isClosed());
+
+        try (Connection connection = getConnection();
+             java.sql.Statement statement = connection.createStatement();
+             java.sql.ResultSet result =
+                     statement.executeQuery("PRAGMA foreign_keys")) {
+
+            if (result.next()) {
+                int foreignKeysEnabled = result.getInt(1);
+
+                System.out.println("Database connected successfully!");
+                System.out.println(
+                        "Foreign key enforcement: " +
+                                (foreignKeysEnabled == 1 ? "ENABLED" : "DISABLED")
+                );
+            }
+
         } catch (SQLException e) {
-            System.out.println("Database connection failed!");
+            System.err.println("Database connection failed!");
             e.printStackTrace();
         }
     }
+
 }
 

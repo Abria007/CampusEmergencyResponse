@@ -60,7 +60,11 @@ public class AssignmentDAO {
                 return true;
 
             } catch (SQLException exception) {
-                connection.rollback();
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    exception.addSuppressed(rollbackException);
+                }
                 throw exception;
             }
         }

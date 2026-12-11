@@ -7,7 +7,7 @@ import java.sql.Statement;
 
 public class DatabaseInitializer {
 
-    public static void createTables() {
+    public static void createTables() throws SQLException{
         String usersTable = """
                 CREATE TABLE IF NOT EXISTS users (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,11 +91,17 @@ public class DatabaseInitializer {
 
         } catch (SQLException e) {
             System.out.println("Failed to create database tables.");
-            e.printStackTrace();
+            throw e;
         }
     }
 
     public static void main(String[] args) {
-        createTables();
+        try {
+            createTables();
+        } catch (SQLException e) {
+            System.err.println("Database initialization failed.");
+            e.printStackTrace();
+            System.exit(1);
+        }
     }
 }
