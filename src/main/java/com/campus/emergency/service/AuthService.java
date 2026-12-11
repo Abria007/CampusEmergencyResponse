@@ -103,4 +103,10 @@ public class AuthService {
 
         return new AuthenticatedSession(user);
     }
+    public void logout(AuthenticatedSession session) {
+
+        if (session != null) {
+            session.invalidate();
+        }
+    }
 }

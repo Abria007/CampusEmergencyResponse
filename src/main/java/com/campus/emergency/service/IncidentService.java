@@ -6,7 +6,6 @@ import com.campus.emergency.model.Responder;
 import com.campus.emergency.dao.IncidentDAO;
 import com.campus.emergency.model.Incident;
 import com.campus.emergency.dao.AssignmentDAO;
-import com.campus.emergency.model.User;
 
 import java.sql.SQLException;
 import java.util.Arrays;
@@ -44,7 +43,14 @@ public class IncidentService {
 
         this.incidentDAO = incidentDAO;
     }
+    private void validateSession(AuthenticatedSession session) {
 
+        if (session == null || !session.isActive()) {
+            throw new SecurityException(
+                    "Session is invalid or has expired. Please log in again."
+            );
+        }
+    }
     boolean reportIncident(
             int reportedBy,
             String category,
@@ -156,7 +162,11 @@ public class IncidentService {
                     "Responder is not available."
             );
         }
-
+        if (!responder.canHandleCategory(incident.getCategory())) {
+            throw new IllegalArgumentException(
+                    "Responder specialization does not match incident category."
+            );
+        }
         AssignmentDAO assignmentDAO = new AssignmentDAO();
 
         return assignmentDAO.assignResponderAtomically(
@@ -235,10 +245,7 @@ public class IncidentService {
             String description,
             int locationId) throws SQLException {
 
-        if (session == null) {
-            throw new SecurityException(
-                    "Authentication is required.");
-        }
+        validateSession(session);
 
         authorizationService.requireRole(
                 session.getUser(), "REPORTER");
@@ -256,10 +263,7 @@ public class IncidentService {
             int incidentId,
             int responderId) throws SQLException {
 
-        if (session == null) {
-            throw new SecurityException(
-                    "Authentication is required.");
-        }
+        validateSession(session);
 
         authorizationService.requireRole(
                 session.getUser(), "ADMIN");
@@ -271,10 +275,7 @@ public class IncidentService {
             AuthenticatedSession session,
             int incidentId) throws SQLException {
 
-        if (session == null) {
-            throw new SecurityException(
-                    "Authentication is required.");
-        }
+        validateSession(session);
 
         authorizationService.requireRole(
                 session.getUser(), "RESPONDER");
@@ -303,10 +304,7 @@ public class IncidentService {
             int incidentId,
             String resolutionNotes) throws SQLException {
 
-        if (session == null) {
-            throw new SecurityException(
-                    "Authentication is required.");
-        }
+        validateSession(session);
 
         authorizationService.requireRole(
                 session.getUser(), "RESPONDER");

@@ -76,13 +76,19 @@ public class AutomaticAssignmentService {
 
             ResponderCandidate candidate = candidates.poll();
 
-            boolean assigned = incidentService.assignResponder(
-                    incidentId,
-                    candidate.getResponder().getId()
-            );
+            try {
+                boolean assigned = incidentService.assignResponder(
+                        incidentId,
+                        candidate.getResponder().getId()
+                );
 
-            if (assigned) {
-                return true;
+                if (assigned) {
+                    return true;
+                }
+
+            } catch (IllegalArgumentException e) {
+                // Candidate or incident state may have changed.
+                // Try the next eligible responder.
             }
         }
 

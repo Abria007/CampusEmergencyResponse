@@ -10,7 +10,17 @@ public class DistanceCalculator {
             double longitude1,
             double latitude2,
             double longitude2) {
+        if (!Double.isFinite(latitude1)
+                || !Double.isFinite(longitude1)
+                || !Double.isFinite(latitude2)
+                || !Double.isFinite(longitude2)
+                || latitude1 < -90 || latitude1 > 90
+                || latitude2 < -90 || latitude2 > 90
+                || longitude1 < -180 || longitude1 > 180
+                || longitude2 < -180 || longitude2 > 180) {
 
+            throw new IllegalArgumentException("Invalid geographic coordinates.");
+        }
         double lat1 = Math.toRadians(latitude1);
         double lon1 = Math.toRadians(longitude1);
         double lat2 = Math.toRadians(latitude2);

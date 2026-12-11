@@ -1,13 +1,13 @@
 
 package com.campus.emergency.model;
 
-public class User {
+public final class User {
 
-    private int id;
-    private String username;
-    private String passwordHash;
-    private String role;
-    private boolean active;
+    private final int id;
+    private final String username;
+    private final String passwordHash;
+    private final String role;
+    private final boolean active;
 
     public User(int id, String username, String passwordHash,
                 String role, boolean active) {

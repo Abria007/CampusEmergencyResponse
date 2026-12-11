@@ -96,26 +96,6 @@ public class IncidentDAO {
         );
     }
 
-    public boolean assignResponder(int incidentId, int responderId)
-            throws SQLException {
-
-        String sql = "UPDATE incidents " +
-                "SET assigned_responder_id = ?, status = 'ASSIGNED' " +
-                "WHERE id = ? AND status = 'REPORTED' " +
-                "AND assigned_responder_id IS NULL";
-
-        try (Connection connection =
-                     com.campus.emergency.database.DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-
-            statement.setInt(1, responderId);
-            statement.setInt(2, incidentId);
-
-            return statement.executeUpdate() == 1;
-        }
-    }
-
-
     public List<Incident> findUnresolvedByPriority()
             throws SQLException {
 
@@ -171,6 +151,7 @@ public class IncidentDAO {
             SET status = 'IN_PROGRESS'
             WHERE id = ?
               AND status = 'ASSIGNED'
+            AND assigned_responder_id IS NOT NULL
             """;
 
         try (Connection connection = DatabaseConnection.getConnection();
@@ -182,28 +163,111 @@ public class IncidentDAO {
         }
     }
 
+
     public boolean resolveIncident(
             int incidentId,
             String resolutionNotes
     ) throws SQLException {
 
-        String sql = """
-            UPDATE incidents
-            SET status = 'RESOLVED',
-                resolution_notes = ?,
-                resolved_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-              AND status = 'IN_PROGRESS'
-            """;
+        String findResponderSql = """
+        SELECT assigned_responder_id
+        FROM incidents
+        WHERE id = ?
+          AND status = 'IN_PROGRESS'
+        """;
 
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        String resolveSql = """
+        UPDATE incidents
+        SET status = 'RESOLVED',
+            resolution_notes = ?,
+            resolved_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+          AND status = 'IN_PROGRESS'
+        """;
 
-            statement.setString(1, resolutionNotes);
-            statement.setInt(2, incidentId);
+        String releaseResponderSql = """
+        UPDATE responders
+        SET is_available = 1
+        WHERE id = ?
+          AND is_available = 0
+        """;
 
-            return statement.executeUpdate() == 1;
+        try (Connection connection = DatabaseConnection.getConnection()) {
+
+            connection.setAutoCommit(false);
+
+            try {
+                Integer responderId = null;
+
+                // Step 1: Find the assigned responder.
+                try (PreparedStatement statement =
+                             connection.prepareStatement(findResponderSql)) {
+
+                    statement.setInt(1, incidentId);
+
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        if (resultSet.next()) {
+                            int id = resultSet.getInt("assigned_responder_id");
+
+                            if (resultSet.wasNull()) {
+                                throw new SQLException(
+                                        "Cannot resolve an incident without an assigned responder."
+                                );
+                            }
+
+                            responderId = id;
+
+                        } else {
+                            connection.rollback();
+                            return false;
+                        }
+                    }
+                }
+
+                // Step 2: Resolve the incident.
+                try (PreparedStatement statement =
+                             connection.prepareStatement(resolveSql)) {
+
+                    statement.setString(1, resolutionNotes);
+                    statement.setInt(2, incidentId);
+
+                    if (statement.executeUpdate() != 1) {
+                        connection.rollback();
+                        return false;
+                    }
+                }
+
+                // Step 3: Release the assigned responder.
+                if (responderId != null) {
+                    try (PreparedStatement statement =
+                                 connection.prepareStatement(releaseResponderSql)) {
+
+                        statement.setInt(1, responderId);
+
+                        if (statement.executeUpdate() != 1) {
+                            throw new SQLException(
+                                    "Failed to release assigned responder."
+                            );
+                        }
+                    }
+                }
+
+                // Step 4: Save both changes together.
+                connection.commit();
+                return true;
+
+            } catch (SQLException | RuntimeException e) {
+
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    e.addSuppressed(rollbackException);
+                }
+
+                throw e;
+            }
         }
+
     }
 
 }
